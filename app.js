@@ -4,6 +4,8 @@
 
 const P = new URLSearchParams(location.search);
 const MODE = P.get('mode') || 'tab';
+// aba livre: o mesmo gravador, numa janela flutuante (Document Picture-in-Picture) que fica por cima
+const FLOAT = MODE === 'dock' && P.get('float') === '1';
 const D = PicoteDSP;
 const DB = PicoteDB;
 const HAS_EXT = typeof chrome !== 'undefined' && !!chrome.runtime?.id;
@@ -19,6 +21,7 @@ const DEFAULTS = {
   folder: 'Picote',
   autoTrim: true,
   openEditor: true,
+  simple: false,
 };
 
 const STEM_NAMES = { vocals: 'Vozes', drums: 'Bateria', bass: 'Baixo', other: 'Outros' };
@@ -39,7 +42,7 @@ const S = {
   mono: null,
   sel: -1,
   cursor: 0,
-  zoom: false,
+  vw: null, // trecho visível [início, fim] em segundos quando há zoom; null = gravação inteira
   stems: null,
   stemMix: null,
   sep: null,
@@ -139,6 +142,8 @@ const I = {
   undo: svg('M6 2.5 1.5 6.25 6 10V7.5h4a2.25 2.25 0 0 1 0 4.5H7v1.5h3a3.75 3.75 0 0 0 0-7.5H6z'),
   zoom: svg('M7 1.5a5 5 0 1 0 3.1 8.9l3.6 3.6 1.06-1.06-3.6-3.6A5 5 0 0 0 7 1.5zM7 3a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z'),
   trash: svg('M5.5 1.5h5V3H14v1.5H2V3h3.5zM3.5 5.5h9l-.7 9h-7.6z'),
+  float: svg('M2 2h7v1.5H3.5v9h9V10H14v4H2zm8.5 0H14v3.5h-1.5V4.56L8.03 9.03 6.97 7.97 11.44 3.5H10.5z'),
+  unfloat: svg('M2 2h7v1.5H3.5v9h9V10H14v4H2zm4.5 3.5h3V7H9.06l4.47 4.47-1.06 1.06L8 8.06V9.5H6.5z'),
   ear: svg('M8 1.5a5 5 0 0 0-5 5h1.5a3.5 3.5 0 1 1 7 0c0 1.4-.7 2.1-1.4 2.8-.7.7-1.6 1.5-1.6 3.2a1.5 1.5 0 0 1-3 0H4a3 3 0 0 0 6 0c0-1 .5-1.5 1.2-2.2.8-.8 1.8-1.8 1.8-3.8a5 5 0 0 0-5-5zm0 3a2 2 0 0 0-2 2h1.5a.5.5 0 0 1 1 0c0 .4-.2.6-.5.9-.4.3-.8.8-.8 1.6H8.7c0-.3.1-.4.5-.7.4-.4.8-1 .8-1.8a2 2 0 0 0-2-2z'),
 };
 
@@ -239,9 +244,18 @@ function tick() {
   cancelAnimationFrame(rafId);
   const loop = () => {
     if (!player) return;
-    drawWave();
     const ph = playheadTime();
+    // com zoom, a tela vira a página quando a cabeça de leitura sai dela
+    if (ph !== null && S.vw && (ph > S.vw[1] || ph < S.vw[0])) {
+      const span = S.vw[1] - S.vw[0];
+      S.vw = [D.clamp(ph - span * 0.05, 0, S.take.duration - span), 0];
+      S.vw[1] = S.vw[0] + span;
+      drawRuler();
+    }
+    drawWave();
     if (ph !== null) setLcdTime(ph);
+    drawOverviewStrip();
+    drawSimpleWave();
     analyser.getFloatTimeDomainData(tdBuf);
     let pk = 0;
     for (let i = 0; i < tdBuf.length; i++) {
@@ -267,6 +281,9 @@ function updatePlayUi() {
   $('#tPlay')?.classList.toggle('on', playing && player.tag === 'all');
   $$('.pad').forEach((p) => p.classList.toggle('playing', playing && player.tag === 'slice' + p.dataset.i));
   $$('[data-play]').forEach((b) => b.classList.toggle('on', playing && player.tag === b.dataset.play));
+  const sp = $('#smpPlay');
+  if (sp) sp.innerHTML = playing ? I.stop + ' Parar' : I.play + ' Tocar';
+  drawSimpleWave();
 }
 
 // ---------- gravação aberta: fatias, efeitos, render ----------
@@ -313,51 +330,70 @@ function scaleSegs(segs, fx, total) {
   if (fx.reverse) out = out.map((s) => ({ ...s, outStart: total - s.outStart - s.outDur, reverse: !s.reverse }));
   return out;
 }
+// o BPM que o eco segue: o da gravação, com a velocidade (repitch) do efeito
+function fxBpm(fx) {
+  const b = S.take.bpm;
+  return b ? b * (fx?.speed || 1) : null;
+}
 function renderSlice(i, withGlobal = true) {
   const r = regions()[i];
   if (!r) return null;
   const fx = fxAt(i);
-  const key = JSON.stringify(['s', S.take.id, r, fx, withGlobal ? S.take.fx : 0]);
+  const key = JSON.stringify(['s', S.take.id, r, fx, withGlobal ? S.take.fx : 0, S.take.bpm]);
   return cached(key, () => {
     let chs = D.region(S.chs, S.sr, r.start, r.end);
-    if (!D.isNeutral({ ...fx, mute: false })) chs = D.applyFx(chs, S.sr, fx);
+    // a fatia sozinha leva a cauda do eco e do reverb inteira
+    if (!D.isNeutral({ ...fx, mute: false })) chs = D.applyFx(chs, S.sr, fx, { bpm: fxBpm(fx), tail: 'extend' });
     let segs = [segFor(r, fx, 0)];
     if (withGlobal && !D.isNeutral(S.take.fx)) {
-      chs = D.applyFx(chs, S.sr, S.take.fx);
-      segs = scaleSegs(segs, S.take.fx, chs[0].length / S.sr);
+      const base = chs[0].length - (chs.tail || 0);
+      chs = D.applyFx(chs, S.sr, S.take.fx, { bpm: fxBpm(S.take.fx), tail: 'extend' });
+      const sp = S.take.fx.speed || 1;
+      segs = scaleSegs(segs, S.take.fx, base / sp / S.sr);
     }
     return { chs, segs };
   });
 }
 // Gravação inteira: cada fatia com o seu efeito (fatia muda vira silêncio), depois o Master.
+// A cauda do eco/reverb de uma fatia soa por cima das seguintes; com loop, a do fim volta no começo.
 function renderWhole() {
   const t = S.take;
   const regs = regions();
-  const key = JSON.stringify(['w', t.id, t.trim, t.cuts, t.sliceFx, t.fx]);
+  const key = JSON.stringify(['w', t.id, t.trim, t.cuts, t.sliceFx, t.fx, t.bpm, !!t.loop]);
   return cached(key, () => {
     const parts = [];
     const segs = [];
     let out = 0;
+    let off = 0;
     regs.forEach((r, i) => {
       const fx = fxAt(i);
       let c = D.region(S.chs, S.sr, r.start, r.end);
-      if (!D.isNeutral({ ...fx, mute: false })) c = D.applyFx(c, S.sr, fx);
+      if (!D.isNeutral({ ...fx, mute: false })) c = D.applyFx(c, S.sr, fx, { bpm: fxBpm(fx), tail: 'extend' });
       if (fx.mute) c = c.map((x) => new Float32Array(x.length));
-      parts.push(c);
+      const base = c[0].length - (c.tail || 0);
+      parts.push({ c, off });
       segs.push(segFor(r, fx, out));
-      out += c[0].length / S.sr;
+      off += base;
+      out += base / S.sr;
     });
-    const n = parts.reduce((a, p) => a + p[0].length, 0);
-    let chs = S.chs.map(() => new Float32Array(Math.max(1, n)));
-    let o = 0;
+    const n = Math.max(1, off);
+    const end = parts.reduce((a, p) => Math.max(a, p.off + p.c[0].length), n);
+    const len = t.loop ? n : end;
+    let chs = S.chs.map(() => new Float32Array(len));
     for (const p of parts) {
-      chs.forEach((c, k) => c.set(p[k], o));
-      o += p[0].length;
+      chs.forEach((c, k) => {
+        const src = p.c[k];
+        if (p.off + src.length <= len) {
+          c.set(src, p.off);
+          return;
+        }
+        for (let j = 0; j < src.length; j++) c[(p.off + j) % len] += src[j];
+      });
     }
     let sg = segs;
     if (!D.isNeutral(t.fx)) {
-      chs = D.applyFx(chs, S.sr, t.fx);
-      sg = scaleSegs(segs, t.fx, chs[0].length / S.sr);
+      chs = D.applyFx(chs, S.sr, t.fx, { bpm: fxBpm(t.fx), tail: t.loop ? 'wrap' : 'extend' });
+      sg = scaleSegs(segs, t.fx, n / (t.fx.speed || 1) / S.sr);
     }
     return { chs, segs: sg };
   });
@@ -410,13 +446,16 @@ function undo(redo = false) {
 }
 
 let saveTimer = null;
+function saveTakeNow(t = S.take) {
+  clearTimeout(saveTimer);
+  if (!t) return Promise.resolve();
+  return DB.updateTake(t.id, { name: t.name, trim: t.trim, cuts: t.cuts, sliceFx: t.sliceFx, fx: t.fx, loop: t.loop, bpm: t.bpm }).catch(() => {});
+}
 function saveTakeSoon() {
   clearTimeout(saveTimer);
   const t = S.take;
   if (!t) return;
-  saveTimer = setTimeout(() => {
-    DB.updateTake(t.id, { name: t.name, trim: t.trim, cuts: t.cuts, sliceFx: t.sliceFx, fx: t.fx, loop: t.loop, bpm: t.bpm }).catch(() => {});
-  }, 300);
+  saveTimer = setTimeout(() => saveTakeNow(t), 300);
 }
 
 // ---------- abrir gravação ----------
@@ -441,6 +480,8 @@ async function openTake(id) {
   S.mono = D.mixdown(audio.data);
   S.sel = -1;
   S.cursor = take.trim.start;
+  S.vw = null;
+  S.ovw = null;
   S.hist = [];
   S.redo = [];
   S.stems = null;
@@ -470,9 +511,11 @@ function buildShell() {
       <span class="lcd" id="lcdKey" title="Tom detectado">— <small>Tom</small></span>
       <span class="status" id="status" role="status" aria-live="polite"></span>
       <span class="grow"></span>
+      <button class="tb txt" id="btnSimple" title="Modo simples: gravar, ver o BPM e o tom, mudar o tom e salvar" aria-pressed="false">Simples</button>
       <button class="tb" id="btnOuvir" title="Ouvir o tom e o BPM (Alt+Shift+O)" aria-label="Ouvir o tom e o BPM">${I.ear}<span class="tb-lbl">Ouvir</span></button>
       <button class="tb" id="btnLib" title="Biblioteca" aria-label="Biblioteca">${I.lib}</button>
       <button class="tb" id="btnSet" title="Ajustes" aria-label="Ajustes">${I.gear}</button>
+      <button class="tb dock-only" id="btnFloat" title="${FLOAT ? 'Voltar para a página' : 'Aba livre: soltar numa janela que fica por cima de tudo'}" aria-label="${FLOAT ? 'Voltar para a página' : 'Soltar em janela livre'}">${FLOAT ? I.unfloat : I.float}</button>
       <button class="tb dock-only" id="btnFold" title="Recolher" aria-label="Recolher">${I.min}</button>
       <button class="tb dock-only" id="btnClose" title="Fechar (Alt+Shift+S)" aria-label="Fechar">${I.close}</button>
     </header>
@@ -522,14 +565,15 @@ function setView(v) {
   const side = (x) => x === 'lib' || x === 'set' || x === 'ouvir';
   if (v !== S.view && side(v)) S.prevView = side(S.view) ? S.prevView : S.view;
   S.view = v;
-  document.body.classList.toggle('wide', v === 'edit' || v === 'lib');
+  document.body.classList.toggle('wide', (v === 'edit' && !isSimple()) || v === 'lib');
   renderAll();
 }
 function back() {
   setView(S.prevView === 'edit' && S.take ? 'edit' : 'rec');
 }
 function renderAll() {
-  if (S.view === 'rec') renderRec();
+  if (isSimple() && (S.view === 'rec' || S.view === 'edit')) renderSimple();
+  else if (S.view === 'rec') renderRec();
   else if (S.view === 'ouvir') renderOuvir();
   else if (S.view === 'edit') renderEdit();
   else if (S.view === 'lib') renderLib();
@@ -588,6 +632,142 @@ async function renderRecent() {
   postSize();
 }
 
+// ---------- modo simples: grava, mostra BPM e tom, muda o tom e salva ----------
+const isSimple = () => !!S.settings.simple;
+function toggleSimple() {
+  S.settings.simple = !S.settings.simple;
+  saveSettings();
+  document.body.classList.toggle('simple', isSimple());
+  $('#btnSimple').classList.toggle('on', isSimple());
+  $('#btnSimple').setAttribute('aria-pressed', isSimple());
+  lastSize = '';
+  if (isSimple() && S.view !== 'rec' && S.view !== 'edit') return setView(S.take ? 'edit' : 'rec');
+  setView(S.view);
+}
+function renderSimple() {
+  const r = S.rec;
+  const t = !r.recording && S.view === 'edit' ? S.take : null;
+  const canRec = MODE !== 'tab';
+  const fx = t?.fx;
+  $('#main').innerHTML = `
+    <div class="smp">
+      <div class="smp-screen">
+        <div class="smp-read" id="smpRead" role="status" aria-live="polite"></div>
+        ${t ? `<canvas class="smp-wave" id="smpWave" aria-label="Onda: clique para tocar dali"></canvas>` : `<canvas class="smp-wave" id="live" aria-hidden="true"></canvas>`}
+      </div>
+      <div class="smp-ctl">
+        <div class="smp-rec">
+          ${canRec ? `<button class="big-rec ${r.recording ? 'on' : ''}" id="recBtn" aria-label="${r.recording ? 'Parar' : 'Gravar'}"><span></span></button>` : ''}
+          <div>
+            <div class="rec-title">${r.recording ? 'Gravando…' : t ? esc(t.name) : canRec ? 'Gravar o som desta aba' : 'Abra a aba com som para gravar'}</div>
+            <div class="muted tnum" id="recElapsed">${r.recording ? fmtShort(r.elapsed) : t ? fmtShort(t.trim.end - t.trim.start) + (t.site ? ' · ' + esc(t.site) : '') : ''}</div>
+          </div>
+        </div>
+        ${
+          t
+            ? `<div class="params smp-params">
+                <div class="param"><span>Ouvir</span><button class="btn smp-play" id="smpPlay">${player ? I.stop + ' Parar' : I.play + ' Tocar'}</button></div>
+                <div class="param"><span>Tom</span><div class="row nowrap">
+                  <button class="btn" data-st="-1" title="Um semitom abaixo" aria-label="Um semitom abaixo">−</button>
+                  <output class="vbox sm tnum" id="smpSt"></output>
+                  <button class="btn" data-st="1" title="Um semitom acima" aria-label="Um semitom acima">+</button>
+                </div></div>
+                <div class="param"><span>Tempo</span><div class="seg">
+                  <button class="btn ${fx.keep ? '' : 'on'}" data-keep="0" title="Mais agudo fica mais rápido, como acelerar o disco">Muda junto</button>
+                  <button class="btn ${fx.keep ? 'on' : ''}" data-keep="1" title="Muda só o tom; a duração e o BPM ficam iguais">Mantém</button>
+                </div></div>
+              </div>`
+            : ''
+        }
+      </div>
+    </div>`;
+  $('#recBtn')?.addEventListener('click', toggleRec);
+  if (t) {
+    $('#smpPlay').addEventListener('click', () => (player ? stop() : playAll()));
+    $$('[data-st]', $('#main')).forEach((b) =>
+      b.addEventListener('click', () => {
+        pushHist();
+        pitchSet(Math.round(pitchGet()) + +b.dataset.st);
+        simplePitchChanged();
+      }),
+    );
+    $$('[data-keep]', $('#main')).forEach((b) =>
+      b.addEventListener('click', () => {
+        const keep = b.dataset.keep === '1';
+        if (!!fx.keep === keep) return;
+        pushHist();
+        const v = pitchGet();
+        fx.keep = keep;
+        pitchSet(v);
+        $$('[data-keep]', $('#main')).forEach((x) => x.classList.toggle('on', x === b));
+        simplePitchChanged();
+      }),
+    );
+    const cv = $('#smpWave');
+    cv.addEventListener('pointerdown', (e) => {
+      const rc = cv.getBoundingClientRect();
+      S.cursor = D.clamp(((e.clientX - rc.left) / rc.width) * t.duration, t.trim.start, t.trim.end);
+      stop(false);
+      playAll();
+    });
+    requestAnimationFrame(drawSimpleWave);
+  } else drawLive();
+  updateSimpleRead();
+  postSize();
+}
+function simplePitchChanged() {
+  saveTakeSoon();
+  renderFooter();
+  updateSimpleRead();
+  clearTimeout(pitchRestart);
+  pitchRestart = setTimeout(restartPlayer, 180);
+}
+// o visor: BPM e tom grandes, já com o pitch aplicado
+function updateSimpleRead() {
+  const box = $('#smpRead');
+  if (!box) return;
+  const r = S.rec;
+  let bpm = null;
+  let key = null;
+  let sub = '';
+  let st = null;
+  if (r.recording) {
+    bpm = r.bpm;
+    key = r.key;
+    sub = r.key && r.camelot ? r.camelot : 'Ouvindo…';
+  } else if (S.view === 'edit' && S.take) {
+    const P = pitchInfo();
+    st = Math.round(P.v);
+    if (P.bpm) bpm = P.bpm[1];
+    key = P.key ? P.key.to || P.key.from : null;
+    const parts = [];
+    if (P.key?.to && !P.key.same) parts.push(`${P.key.from} → ${P.key.to}`);
+    if (P.key?.camelot) parts.push(P.key.camelot);
+    if (P.bpm && Math.abs(P.ratio - 1) > 1e-6) parts.push(`${Math.round(P.bpm[0])} → ${String(Math.round(P.bpm[1] * 10) / 10).replace(".", ",")} BPM`);
+    sub = parts.join(' · ') || 'Tom original';
+  } else sub = MODE === 'tab' ? '' : 'Grave para ver o BPM e o tom';
+  const bpmTxt = bpm ? String(Math.round(bpm * 10) / 10).replace('.', ',') : '—';
+  box.innerHTML = `
+    <div class="smp-big"><b>${bpmTxt}</b><span>BPM</span></div>
+    <div class="smp-big"><b>${esc(key || '—')}</b><span>Tom</span></div>
+    <div class="smp-sub">${esc(sub)}</div>`;
+  const out = $('#smpSt');
+  if (out) out.textContent = st == null ? '' : st ? stFmt(st) + ' st' : '0 st';
+}
+function drawSimpleWave() {
+  const cv = $('#smpWave');
+  if (!cv || !S.take) return;
+  const t = S.take;
+  if (!S.ovw) S.ovw = t.overview && t.overview.length ? t.overview : D.overview(S.chs, 600);
+  drawOverview(cv, { ...t, overview: S.ovw });
+  const ph = playheadTime();
+  const at = ph ?? S.cursor;
+  const { ctx, w, h } = fitCanvas(cv);
+  const x = Math.round((at / t.duration) * w);
+  ctx.fillStyle = ph !== null ? '#fff' : 'rgba(255,255,255,.45)';
+  ctx.fillRect(x, 0, 1, h);
+}
+
 async function toggleRec() {
   if (MODE === 'tab') return;
   if (S.rec.recording) {
@@ -598,7 +778,7 @@ async function toggleRec() {
     if (res.empty) toast('Só silêncio: nada foi salvo', true);
     if (res.takeId) {
       if (S.isolated) openInTab(res.takeId);
-      else if (S.settings.openEditor) await openTake(res.takeId);
+      else if (S.settings.openEditor || isSimple()) await openTake(res.takeId);
       else toast('Salvo na biblioteca');
     }
     updateRecUi();
@@ -635,6 +815,7 @@ function updateRecUi() {
     const el = $('#recElapsed');
     if (el) el.textContent = r.recording ? fmtShort(r.elapsed) : '';
     drawLive();
+    updateSimpleRead();
   }
   updateBar();
 }
@@ -705,11 +886,14 @@ function renderEdit() {
     <div class="dev-body">
       <div class="wave-row">
         <div class="wave-panel">
-          <canvas class="ruler" id="ruler" aria-label="Régua: arraste a barra do corte para mover o corte inteiro"></canvas>
+          <canvas class="ovw" id="ovw" aria-label="Visão geral: arraste para os lados para rolar, para cima ou para baixo para dar zoom"></canvas>
+          <canvas class="ruler" id="ruler" aria-label="Régua: em cima, a barra do corte; embaixo, arraste para cima ou para baixo para dar zoom"></canvas>
           <canvas class="wave" id="wave" aria-label="Onda: arraste as bordas para cortar"></canvas>
         </div>
         <div class="wave-side">
-          <button class="sq ${S.zoom ? 'on' : ''}" id="btnZoom" title="Zoom no corte (Z)">Z</button>
+          <button class="sq ic ${S.vw ? 'on' : ''}" id="btnZoom" title="Zoom no corte / ver tudo (Z)" aria-label="Zoom no corte ou ver tudo">${I.zoom}</button>
+          <button class="sq" id="btnZin" title="Mais zoom (+)" aria-label="Mais zoom">+</button>
+          <button class="sq" id="btnZout" title="Menos zoom (−)" aria-label="Menos zoom">−</button>
           <button class="sq ${t.loop ? 'on' : ''}" id="sqLoop" title="Loop (L)">L</button>
         </div>
       </div>
@@ -726,6 +910,8 @@ function renderEdit() {
     e.stopPropagation();
   });
   $('#btnZoom').addEventListener('click', toggleZoom);
+  $('#btnZin').addEventListener('click', () => zoomBy(0.5));
+  $('#btnZout').addEventListener('click', () => zoomBy(2));
   $('#sqLoop').addEventListener('click', toggleLoop);
   $('#btnUndo').addEventListener('click', () => undo());
   $$('.dtabs button').forEach((b) =>
@@ -736,6 +922,7 @@ function renderEdit() {
   );
   bindWave();
   bindRuler();
+  bindOverview();
   renderInfo();
   renderPanel();
   updatePlayUi();
@@ -771,10 +958,49 @@ function toggleLoop() {
   $('#sqLoop')?.classList.toggle('on', !!S.take.loop);
   drawRuler();
 }
+// Zoom como no Ableton: Z alterna entre o corte e a gravação inteira; +/− e a lupa
+// (régua, visão geral, Ctrl + rodinha) mudam o zoom em volta de um ponto.
 function toggleZoom() {
-  S.zoom = !S.zoom;
-  $('#btnZoom')?.classList.toggle('on', S.zoom);
-  peakCache = null;
+  if (S.vw) S.vw = null;
+  else {
+    const t = S.take;
+    const len = t.trim.end - t.trim.start;
+    const pad = Math.max(0.05, len * 0.08);
+    // corte quase do tamanho da gravação: a lupa aproxima 4× em vez de não fazer nada
+    if (len + 2 * pad >= t.duration * 0.9) return zoomBy(0.25);
+    setZoom(Math.max(0, t.trim.start - pad), Math.min(t.duration, t.trim.end + pad));
+    return;
+  }
+  redrawView();
+}
+const minSpan = () => Math.max(0.01, 128 / (S.sr || 44100));
+// põe o trecho visível em [a, b], sem sair da gravação; o trecho inteiro desliga o zoom
+function setZoom(a, b) {
+  const dur = S.take.duration;
+  let span = D.clamp(b - a, minSpan(), dur);
+  if (span >= dur - 1e-9) S.vw = null;
+  else {
+    const v0 = D.clamp(a, 0, dur - span);
+    S.vw = [v0, v0 + span];
+  }
+  redrawView();
+}
+// factor < 1 aproxima; at = o instante que fica parado na tela (padrão: cursor ou meio)
+function zoomBy(factor, at) {
+  const [v0, v1] = viewRange();
+  const span = v1 - v0;
+  if (at == null) at = S.cursor >= v0 && S.cursor <= v1 ? S.cursor : (v0 + v1) / 2;
+  const f = (at - v0) / span;
+  const ns = D.clamp(span * factor, minSpan(), S.take.duration);
+  setZoom(at - f * ns, at - f * ns + ns);
+}
+function scrollView(dt) {
+  if (!S.vw) return;
+  const [v0, v1] = S.vw;
+  setZoom(v0 + dt, v1 + dt);
+}
+function redrawView() {
+  $('#btnZoom')?.classList.toggle('on', !!S.vw);
   drawWave();
   drawRuler();
 }
@@ -798,7 +1024,6 @@ function afterEdit() {
   renderPanel();
   renderInfo();
   renderFooter();
-  if (S.zoom) peakCache = null;
   drawWave();
   drawRuler();
 }
@@ -1029,8 +1254,28 @@ const PARAMS = {
   },
   fadeIn: { label: 'Fade in', min: 0, max: 2000, step: 5, def: 0, get: (f) => Math.round((f.fadeIn || 0) * 1000), set: (f, v) => (f.fadeIn = v / 1000), fmt: (v) => v + ' ms' },
   fadeOut: { label: 'Fade out', min: 0, max: 2000, step: 5, def: 0, get: (f) => Math.round((f.fadeOut || 0) * 1000), set: (f, v) => (f.fadeOut = v / 1000), fmt: (v) => v + ' ms' },
+  // a rack (do BonBloop): filtro DJ, drive, dust, eco e reverb
+  filter: {
+    label: 'Filtro',
+    min: -100,
+    max: 100,
+    step: 1,
+    def: 0,
+    get: (f) => f.filter || 0,
+    set: (f, v) => (f.filter = v),
+    fmt: (v) => (v < 0 ? 'LP ' + -v : v > 0 ? 'HP ' + v : 'off'),
+    tip: 'Filtro DJ: para a esquerda fecha o agudo, para a direita tira o grave',
+  },
+  drive: { label: 'Drive', min: 0, max: 100, step: 1, def: 0, get: (f) => f.drive || 0, set: (f, v) => (f.drive = v), fmt: pctFmt, tip: 'Saturação' },
+  dust: { label: 'Dust', min: 0, max: 100, step: 1, def: 0, get: (f) => f.dust || 0, set: (f, v) => (f.dust = v), fmt: pctFmt, tip: 'Sampler antigo e disco: menos bits, menos taxa, chiado e estalos' },
+  echo: { label: 'Eco', min: 0, max: 100, step: 1, def: 0, get: (f) => f.echo || 0, set: (f, v) => (f.echo = v), fmt: pctFmt, tip: 'Delay em colcheia pontuada no BPM, de um lado para o outro' },
+  verb: { label: 'Reverb', min: 0, max: 100, step: 1, def: 0, get: (f) => f.verb || 0, set: (f, v) => (f.verb = v), fmt: pctFmt, tip: 'Reverb; com loop ligado a cauda volta no começo' },
 };
+function pctFmt(v) {
+  return v ? v + '%' : 'off';
+}
 const KNOBS = ['low', 'mid', 'high', 'pitch', 'fadeIn', 'fadeOut'];
+const FX_KNOBS = ['filter', 'drive', 'dust', 'echo', 'verb'];
 
 function stripFx(id) {
   return id === 'm' ? S.take.fx : fxAt(+id);
@@ -1062,7 +1307,7 @@ function knobSvg(p, v) {
 function knobHtml(id, k, fx) {
   const p = PARAMS[k];
   const v = p.get(fx);
-  return `<div class="knob" tabindex="0" role="slider" data-strip="${id}" data-k="${k}" aria-label="${p.label}" aria-valuemin="${p.min}" aria-valuemax="${p.max}" aria-valuenow="${v}" aria-valuetext="${p.fmt(v)}" title="${p.label}: ${p.fmt(v)}">
+  return `<div class="knob" tabindex="0" role="slider" data-strip="${id}" data-k="${k}" aria-label="${p.label}" aria-valuemin="${p.min}" aria-valuemax="${p.max}" aria-valuenow="${v}" aria-valuetext="${p.fmt(v)}" title="${p.tip ? p.tip + ' — ' : ''}${p.label}: ${p.fmt(v)}">
     <span class="kn">${p.short || p.label}</span>${knobSvg(p, v)}<span class="kl">${p.fmt(v)}</span></div>`;
 }
 const regionPeaks = new Map();
@@ -1091,6 +1336,7 @@ function stripHtml(id, label) {
   return `<div class="strip ${isM ? 'master' : ''} ${sel ? 'sel' : ''} ${fx.mute ? 'off' : ''}" data-strip="${id}">
     <button class="sh" ${isM ? 'tabindex="-1"' : ''} title="${isM ? 'Vale para a gravação inteira e para cada fatia salva' : 'Escolher a fatia'}">${esc(label)}</button>
     <div class="knobs">${KNOBS.map((k) => knobHtml(id, k, fx)).join('')}</div>
+    <div class="knobs rack" title="Efeitos">${FX_KNOBS.map((k) => knobHtml(id, k, fx)).join('')}</div>
     <div class="tgls">
       <button class="tg rev ${fx.reverse ? 'on' : ''}" title="Reverso">R</button>
       ${isM ? '' : `<button class="tg mute ${fx.mute ? 'on' : ''}" title="Mudo na gravação inteira">M</button>`}
@@ -1808,10 +2054,8 @@ function dragStart(e) {
 let peakCache = null;
 function viewRange() {
   const t = S.take;
-  if (!S.zoom) return [0, t.duration];
-  const len = t.trim.end - t.trim.start;
-  const pad = Math.max(0.05, len * 0.08);
-  return [Math.max(0, t.trim.start - pad), Math.min(t.duration, t.trim.end + pad)];
+  if (!S.vw) return [0, t.duration];
+  return [Math.max(0, S.vw[0]), Math.min(t.duration, S.vw[1])];
 }
 function drawWave() {
   const cv = $('#wave');
@@ -1956,6 +2200,121 @@ function drawRuler() {
       ctx.fillText(label, x + 3, h - 5);
     }
   }
+  drawOverviewStrip();
+}
+
+// Visão geral: a gravação inteira em miniatura, com a janela do zoom (como no Ableton).
+function drawOverviewStrip() {
+  const cv = $('#ovw');
+  if (!cv || !S.take) return;
+  const { ctx, w, h } = fitCanvas(cv);
+  const t = S.take;
+  if (!S.ovw) S.ovw = t.overview && t.overview.length ? t.overview : D.overview(S.chs, 600);
+  const ov = S.ovw;
+  const X = (sec) => (sec / t.duration) * w;
+  ctx.fillStyle = '#161616';
+  ctx.fillRect(0, 0, w, h);
+  const xs = X(t.trim.start);
+  const xe = X(t.trim.end);
+  ctx.fillStyle = 'rgba(11,111,122,.55)';
+  ctx.fillRect(xs, 0, xe - xs, h);
+  const mid = h / 2;
+  const WAVE = css('--wave');
+  const DIM = css('--wave-dim');
+  for (let x = 0; x < w; x++) {
+    const v = ov[Math.floor((x / w) * ov.length)] || 0;
+    const hh = Math.max(1, v * (h - 4));
+    ctx.fillStyle = x >= xs && x <= xe ? WAVE : DIM;
+    ctx.globalAlpha = 0.75;
+    ctx.fillRect(x, mid - hh / 2, 1, hh);
+  }
+  ctx.globalAlpha = 1;
+  if (S.vw) {
+    const [v0, v1] = viewRange();
+    const a = X(v0);
+    const b = Math.max(a + 3, X(v1));
+    ctx.fillStyle = 'rgba(0,0,0,.55)';
+    ctx.fillRect(0, 0, a, h);
+    ctx.fillRect(b, 0, w - b, h);
+    ctx.strokeStyle = '#e6e6e6';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(Math.round(a) + 0.5, 0.5, Math.round(b - a) - 1, h - 1);
+  }
+  const ph = playheadTime();
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(Math.round(X(ph ?? S.cursor)), 0, 1, h);
+}
+
+// Arrastar para cima ou para baixo dá zoom; para os lados, rola. O ponto agarrado fica
+// embaixo do mouse (régua) ou a janela segue o mouse (visão geral).
+function zoomDrag(e, el, mode) {
+  const r = el.getBoundingClientRect();
+  const fx = (cx) => D.clamp((cx - r.left) / r.width, 0, 1);
+  const [v0, v1] = viewRange();
+  const span0 = v1 - v0;
+  const dur = S.take.duration;
+  const grab = mode === 'ruler' ? v0 + fx(e.clientX) * span0 : fx(e.clientX) * dur;
+  const off = mode === 'ovw' && grab >= v0 && grab <= v1 ? grab - (v0 + v1) / 2 : 0;
+  return {
+    x0: e.clientX,
+    y0: e.clientY,
+    moved: false,
+    move(ev) {
+      if (!this.moved && Math.hypot(ev.clientX - this.x0, ev.clientY - this.y0) < 3) return false;
+      this.moved = true;
+      const span = D.clamp(span0 * Math.pow(2, -(ev.clientY - this.y0) / 60), minSpan(), dur);
+      if (mode === 'ruler') {
+        const a = grab - fx(ev.clientX) * span;
+        setZoom(a, a + span);
+      } else {
+        const c = fx(ev.clientX) * dur - off;
+        setZoom(c - span / 2, c + span / 2);
+      }
+      return true;
+    },
+  };
+}
+function bindOverview() {
+  const cv = $('#ovw');
+  if (!cv) return;
+  let drag = null;
+  cv.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    cv.setPointerCapture(e.pointerId);
+    drag = zoomDrag(e, cv, 'ovw');
+    if (S.vw) drag.move({ clientX: e.clientX + 3, clientY: e.clientY }) && drag.move({ clientX: e.clientX, clientY: e.clientY });
+  });
+  cv.addEventListener('pointermove', (e) => drag && drag.move(e));
+  const end = () => (drag = null);
+  cv.addEventListener('pointerup', end);
+  cv.addEventListener('pointercancel', end);
+  cv.addEventListener('dblclick', toggleZoom);
+  bindWheel(cv, true);
+}
+// Ctrl + rodinha (ou pinça no trackpad) dá zoom no ponto do mouse; rodinha para os lados rola.
+// Na régua e na visão geral, a rodinha sozinha já dá zoom.
+function bindWheel(el, plainZooms) {
+  el.addEventListener(
+    'wheel',
+    (e) => {
+      if (!S.take) return;
+      const r = el.getBoundingClientRect();
+      const [v0, v1] = viewRange();
+      const span = v1 - v0;
+      const horiz = Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey;
+      if (horiz) {
+        if (!S.vw) return;
+        e.preventDefault();
+        scrollView(((e.shiftKey ? e.deltaY : e.deltaX) / r.width) * span);
+        return;
+      }
+      if (!plainZooms && !e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const at = el.id === 'ovw' ? ((e.clientX - r.left) / r.width) * S.take.duration : v0 + ((e.clientX - r.left) / r.width) * span;
+      zoomBy(Math.pow(2, e.deltaY / (e.deltaMode === 1 ? 6 : 240)), at);
+    },
+    { passive: false },
+  );
 }
 
 function bindRuler() {
@@ -1970,10 +2329,16 @@ function bindRuler() {
     const [v0, v1] = viewRange();
     return cv.clientWidth / (v1 - v0);
   };
+  const inBar = (e) => e.clientY - cv.getBoundingClientRect().top <= 13;
   cv.addEventListener('pointerdown', (e) => {
     const t = tAt(e);
     const tk = S.take;
     cv.setPointerCapture(e.pointerId);
+    if (!inBar(e)) {
+      // embaixo da barra do corte: lupa (clique só põe o cursor)
+      drag = { kind: 'zoom', z: zoomDrag(e, cv, 'ruler'), t };
+      return;
+    }
     pushHist();
     const near = (x) => Math.abs(x - t) * pps() <= 7;
     if (near(tk.trim.start)) drag = { kind: 'start' };
@@ -1997,7 +2362,11 @@ function bindRuler() {
     const t = tAt(e);
     if (!drag) {
       const near = (x) => Math.abs(x - t) * pps() <= 7;
-      cv.style.cursor = near(tk.trim.start) || near(tk.trim.end) ? 'ew-resize' : t > tk.trim.start && t < tk.trim.end ? 'grab' : 'pointer';
+      cv.style.cursor = !inBar(e) ? 'zoom-in' : near(tk.trim.start) || near(tk.trim.end) ? 'ew-resize' : t > tk.trim.start && t < tk.trim.end ? 'grab' : 'pointer';
+      return;
+    }
+    if (drag.kind === 'zoom') {
+      drag.z.move(e);
       return;
     }
     if (drag.kind === 'start') tk.trim.start = Math.min(t, tk.trim.end - 0.005);
@@ -2017,6 +2386,15 @@ function bindRuler() {
     if (!drag) return;
     const d = drag;
     drag = null;
+    if (d.kind === 'zoom') {
+      if (!d.z.moved) {
+        S.cursor = d.t;
+        updateBar();
+        drawWave();
+        drawRuler();
+      }
+      return;
+    }
     const tk = S.take;
     if (d.kind === 'move') {
       // mesmo conteúdo deslocado: os efeitos das fatias ficam
@@ -2030,10 +2408,13 @@ function bindRuler() {
   };
   cv.addEventListener('pointerup', end);
   cv.addEventListener('pointercancel', end);
+  cv.addEventListener('dblclick', (e) => !inBar(e) && toggleZoom());
+  bindWheel(cv, true);
 }
 
 function bindWave() {
   const cv = $('#wave');
+  bindWheel(cv, false);
   let drag = null;
   const tAt = (e) => {
     const r = cv.getBoundingClientRect();
@@ -2307,7 +2688,7 @@ function renderSet() {
         <div class="caption" style="margin-bottom:6px">Atalhos</div>
         <div class="hint" style="line-height:1.9">
           <kbd>Alt+Shift+S</kbd> gravador na página · <kbd>Alt+Shift+R</kbd> grava/para<br>
-          <kbd>Espaço</kbd> toca · <kbd>L</kbd> loop · <kbd>Z</kbd> zoom · <kbd>S</kbd> corta · <kbd>1</kbd>…<kbd>9</kbd> fatias · <kbd>E</kbd> mixer · <kbd>Ctrl+Z</kbd> desfaz · <kbd>Ctrl+S</kbd> salva
+          <kbd>Espaço</kbd> toca · <kbd>L</kbd> loop · <kbd>Z</kbd> <kbd>+</kbd> <kbd>−</kbd> zoom · <kbd>S</kbd> corta · <kbd>1</kbd>…<kbd>9</kbd> fatias · <kbd>E</kbd> mixer · <kbd>Ctrl+Z</kbd> desfaz · <kbd>Ctrl+S</kbd> salva
         </div>
         ${HAS_EXT ? `<div class="row" style="margin-top:8px"><button class="btn" id="setKeys">Trocar atalhos</button></div>` : ''}
       </div>
@@ -2369,10 +2750,10 @@ function renderFooter() {
 // ---------- tamanho do iframe na página ----------
 let lastSize = '';
 function postSize() {
-  if (MODE !== 'dock') return;
+  if (MODE !== 'dock' || FLOAT) return;
   requestAnimationFrame(() => {
     const folded = document.body.classList.contains('folded');
-    const w = folded ? 420 : S.view === 'edit' ? 840 : S.view === 'lib' ? 760 : 440;
+    const w = folded ? 420 : S.view === 'edit' && !isSimple() ? 840 : S.view === 'lib' ? 760 : 440;
     const h = Math.min(document.getElementById('app').scrollHeight, 920);
     const k = w + 'x' + h;
     if (k === lastSize) return;
@@ -2422,6 +2803,13 @@ document.addEventListener('keydown', (e) => {
     if (k === 'r' && MODE !== 'tab') toggleRec();
     return;
   }
+  if (isSimple()) {
+    if (e.key === ' ' && tag !== 'BUTTON') {
+      e.preventDefault();
+      player ? stop() : playAll();
+    } else if (k === 'r' && MODE !== 'tab') toggleRec();
+    return;
+  }
   const regs = regions();
   if (e.key === ' ') {
     if (tag === 'BUTTON') return;
@@ -2429,6 +2817,8 @@ document.addEventListener('keydown', (e) => {
     playAll();
   } else if (k === 'l') toggleLoop();
   else if (k === 'z') toggleZoom();
+  else if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') zoomBy(0.5);
+  else if (e.key === '-' || e.code === 'NumpadSubtract') zoomBy(2);
   else if (k === 's') {
     const t = playheadTime() ?? S.cursor;
     addCut(t);
@@ -2511,7 +2901,7 @@ function bindMessages() {
       // quem parou pelo botão já abriu; aqui cobre o atalho Alt+Shift+R
       setTimeout(() => {
         if (S.take?.id === msg.takeId || S.isolated) return;
-        if (S.settings.openEditor) openTake(msg.takeId);
+        if (S.settings.openEditor || isSimple()) openTake(msg.takeId);
         else renderRec();
       }, 150);
     } else if (msg.type === 'rec-empty') {
@@ -2519,8 +2909,11 @@ function bindMessages() {
     }
   });
   window.addEventListener('message', (e) => {
-    if (MODE !== 'dock' || e.source !== parent) return;
-    if (e.data?.picote === 'open-take' && e.data.takeId) openTake(e.data.takeId);
+    if (MODE !== 'dock') return;
+    // na aba livre quem manda é a página por trás da janela, não a janela (parent)
+    if (e.data?.picote === 'open-take' && typeof e.data.takeId === 'string' && (e.source === parent || FLOAT)) openTake(e.data.takeId);
+    if (e.source !== parent) return;
+    if (e.data?.picote === 'float-fail') toast('Este navegador não abre a janela livre (precisa do Chrome 116 ou mais novo)', true);
   });
 }
 
@@ -2540,15 +2933,22 @@ function bindBar() {
     toggleRec();
   });
   $('#tLoop').addEventListener('click', toggleLoop);
+  $('#btnSimple').addEventListener('click', toggleSimple);
   $('#btnOuvir').addEventListener('click', () => (S.view === 'ouvir' ? back() : setView('ouvir')));
   $('#btnLib').addEventListener('click', () => (S.view === 'lib' ? back() : setView('lib')));
   $('#btnSet').addEventListener('click', () => (S.view === 'set' ? back() : setView('set')));
   $('#btnFold').addEventListener('click', toggleFold);
+  $('#btnFloat').addEventListener('click', async () => {
+    stop(false);
+    await saveTakeNow();
+    const takeId = S.view === 'edit' && S.take ? S.take.id : null;
+    parent.postMessage({ picote: FLOAT ? 'unfloat' : 'float', takeId, wide: S.view === 'edit' && !isSimple() }, '*');
+  });
   $('#btnClose').addEventListener('click', () => {
     stop(false);
     parent.postMessage({ picote: 'close' }, '*');
   });
-  if (MODE === 'dock') {
+  if (MODE === 'dock' && !FLOAT) {
     const hdr = $('#hdr');
     let last = null;
     hdr.addEventListener('pointerdown', (e) => {
@@ -2595,6 +2995,10 @@ async function init() {
   document.body.classList.add('mode-' + MODE);
   buildShell();
   await loadSettings();
+  document.body.classList.toggle('floating', FLOAT);
+  document.body.classList.toggle('simple', isSimple());
+  $('#btnSimple')?.classList.toggle('on', isSimple());
+  $('#btnSimple')?.setAttribute('aria-pressed', isSimple());
   bindBar();
   bindMessages();
   if (MODE === 'popup' && HAS_EXT && !S.tabId) {

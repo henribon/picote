@@ -21,6 +21,8 @@ Requer Chrome 116 ou mais novo.
 
 - **Ícone do Picote Sampler** → popup com o botão de gravar e o botão **Ouvir**. Pode fechar o popup: a gravação continua e o tempo aparece no selo amarelo do ícone.
 - **Alt+Shift+S** → mostra/esconde o gravador **por cima da página**. Arraste pelo cabeçalho, recolha com `–`.
+- **Aba livre**: no gravador da página, o botão ao lado do `–` solta o Picote numa **janela que fica por cima de tudo**: mova para onde quiser (até para fora do navegador) e mude o tamanho puxando a borda. O mesmo botão (ou fechar a janela) devolve para a página.
+- **Simples** (no cabeçalho) → só o essencial: gravar, ver o **BPM** e o **tom** bem grandes, mudar o tom (`−` / `+`, *Muda junto* ou *Mantém*), tocar e **Salvar**. Clique de novo para voltar ao editor completo.
 - **Alt+Shift+R** → grava/para direto, sem abrir nada.
 - **Alt+Shift+O** → começa/para de ouvir o tom e o BPM da aba. O tom aparece no selo do ícone.
 - Botão direito na página → *Picote Sampler: mostrar nesta página*.
@@ -39,10 +41,10 @@ Ouvir e gravar usam a mesma escuta: dá para começar a gravar enquanto ouve (e 
 
 | Aba | O que faz |
 | --- | --- |
-| **Corte** | Arraste as bordas da onda ou o meio da régua para mover o trecho. Início/duração/fim digitáveis, *Ajustar ao som*, *Tudo*, *Normalizar*, **BPM ÷2 / ×2** (fica salvo com a gravação) e *1* e *2 compassos* (pelo BPM). |
+| **Corte** | Arraste as bordas da onda ou a barra da régua para mover o trecho. **Zoom** como no Ableton: a lupa ao lado da onda alterna entre o corte e a gravação inteira, `+`/`−` aproximam e afastam; na régua, arraste para baixo/cima para aproximar/afastar e para os lados para rolar; `Ctrl` + rodinha também dá zoom. A faixa fina em cima mostra a gravação inteira com o trecho visível marcado (clique ou arraste nela para ir a outro ponto). Início/duração/fim digitáveis, *Ajustar ao som*, *Tudo*, *Normalizar*, **BPM ÷2 / ×2** (fica salvo com a gravação) e *1* e *2 compassos* (pelo BPM). |
 | **Picote** | *Nos ataques* (com sensibilidade), *Partes iguais* (2 a 64) ou *À mão* (tecla `S` ou duplo clique). Cada fatia vira um pad: clique toca, arraste para fora salva. **MIDI das fatias** gera uma nota por fatia (a partir do C1), no tempo em que cada uma começa: com as fatias num drum rack, a sequência volta igual. |
 | **Pitch** | Transpõe a gravação inteira: *−12*, *−1*, *+1*, *+12* semitons e *Fino* (±50 cents; duplo clique zera). **Tempo**: *Muda junto* (como acelerar o disco: mais agudo fica mais rápido) ou *Mantém* (muda só o tom, a duração e o BPM ficam iguais). O visor mostra o tom novo (Am → Cm, com Camelot), o BPM e a duração. Vale para tocar, Salvar, Arraste e fatias; é o mesmo *Tom* do Master no Mixer. |
-| **Mixer** | Um canal por fatia mais o **Master**. Cada canal tem EQ de 3 bandas (Grave/Médio/Agudo), Tom (em semitons), Fade in/out, fader de volume com medidor, **R** (reverso) e **M** (mudo). Knobs: arraste na vertical, `Shift` para ajuste fino, duplo clique volta ao padrão. *Copiar para todas* repete os ajustes de uma fatia nas outras. |
+| **Mixer** | Um canal por fatia mais o **Master**. Cada canal tem EQ de 3 bandas (Grave/Médio/Agudo), Tom (em semitons), Fade in/out, a **rack de efeitos** (a mesma ideia do BonBloop): **Filtro** DJ (para a esquerda fecha o agudo, para a direita tira o grave), **Drive**, **Dust** (sampler antigo + disco: menos bits e taxa, chiado e estalos), **Eco** (colcheia pontuada no BPM, pingue-pongue) e **Reverb**, fader de volume com medidor, **R** (reverso) e **M** (mudo). A cauda do eco e do reverb de uma fatia soa por cima das seguintes; com **loop** ligado, a cauda do fim volta no começo (o loop salvo emenda sem buraco). Knobs: arraste na vertical, `Shift` para ajuste fino, duplo clique volta ao padrão. *Copiar para todas* repete os ajustes de uma fatia nas outras. |
 | **Stems** | Separa o trecho cortado (até 5 min) em Vozes, Bateria, Baixo e Outros, num mixer com solo, mudo e fader. Salva cada um, todos, ou abre o mix como gravação nova. |
 
 **Salvar** grava em `Downloads/Picote/` (pasta configurável):
@@ -57,7 +59,7 @@ Dica para a DAW: adicione `Downloads/Picote` uma vez ao navegador de arquivos (A
 
 ### Atalhos do editor
 
-`Espaço` toca · `L` loop · `Z` zoom no corte · `S` corta no cursor · `1`…`9`, `0` tocam as fatias (`Shift` +10) · `←` `→` escolhem a fatia · `Enter` toca a escolhida · `E` abre o mixer · `Del` apaga o corte · `Ctrl+Z` / `Ctrl+Shift+Z` desfaz/refaz · `Ctrl+S` salva · `Esc` para/recolhe.
+`Espaço` toca · `L` loop · `Z` zoom no corte / ver tudo · `+` `−` zoom ·  `S` corta no cursor · `1`…`9`, `0` tocam as fatias (`Shift` +10) · `←` `→` escolhem a fatia · `Enter` toca a escolhida · `E` abre o mixer · `Del` apaga o corte · `Ctrl+Z` / `Ctrl+Shift+Z` desfaz/refaz · `Ctrl+S` salva · `Esc` para/recolhe.
 
 ## Limitações
 
@@ -72,12 +74,12 @@ Dica para a DAW: adicione `Downloads/Picote` uma vez ao navegador de arquivos (A
 | `manifest.json` | Manifest V3 (atalhos `Alt+Shift+S/R/O`): `tabCapture`, `offscreen`, `activeTab`, `scripting`, `storage`, `unlimitedStorage`, `downloads`, `contextMenus` |
 | `background.js` | Service worker: uma escuta por vez para ouvir e gravar, documento offscreen, atalhos, menu, selo com o tempo ou o tom |
 | `offscreen.html/js`, `rec-worklet.js` | Abre o som da aba, devolve para os alto-falantes, mede tom/BPM o tempo todo, grava em estéreo quando pedido e salva na biblioteca |
-| `content.js` | Põe o gravador/editor por cima da página (iframe da extensão num shadow DOM fechado) |
+| `content.js` | Põe o gravador/editor por cima da página (iframe da extensão num shadow DOM fechado) e o solta na aba livre (Document Picture-in-Picture) |
 | `app.html/css/js` | Interface única: popup, gravador na página e aba cheia |
 | `sampler.js` | Tela Ouvir, aba Pitch e MIDI das fatias |
 | `lib/midi.js` | Arquivos MIDI da escala e das fatias |
 | `lib/db.js` | Biblioteca em IndexedDB (gravações, áudio, stems) |
-| `lib/dsp.js` | Corte, efeitos, reamostragem (sinc), pitch sem mudar o tempo (WSOLA), WAV, MP3, detecção de ataques e separação em stems |
+| `lib/dsp.js` | Corte, efeitos (EQ, filtro DJ, drive, dust, eco, reverb FDN), reamostragem (sinc), pitch sem mudar o tempo (WSOLA), WAV, MP3, detecção de ataques e separação em stems |
 | `lib/stems-worker.js` | Roda a separação fora da interface |
 | `lib/encode-worker.js` | Codifica MP3 longos fora da interface |
 | `lib/analyzer.js` | Detector de tom e BPM do Ouvidinho (idêntico ao do Ouvidinho) |
@@ -92,7 +94,7 @@ node test/test-midi.js
 node test/test-background.js
 ```
 
-`test-dsp` confere WAV (16/24/32), MP3, corte de silêncio, reamostragem, pitch com e sem mudar o tempo, efeitos, detecção de ataques, fatias e stems (que somados voltam ao original e põem cada instrumento na parte certa). `test-midi` confere os arquivos MIDI da escala e das fatias. `test-background` roda o service worker com um Chrome falso e confere a escuta compartilhada entre ouvir e gravar.
+`test-dsp` confere WAV (16/24/32), MP3, corte de silêncio, reamostragem, pitch com e sem mudar o tempo, efeitos (filtro, drive, dust, eco no tempo, cauda do reverb), detecção de ataques, fatias e stems (que somados voltam ao original e põem cada instrumento na parte certa). `test-midi` confere os arquivos MIDI da escala e das fatias. `test-background` roda o service worker com um Chrome falso e confere a escuta compartilhada entre ouvir e gravar.
 
 Para gerar o zip de instalação: `python tools/pack.py` (sai em `dist/picote.zip`).
 
@@ -102,4 +104,4 @@ Para ver a interface fora da extensão, com uma música sintética de 8 s:
 python -m http.server 8766
 ```
 
-e abra `http://localhost:8766/test/preview.html` (acrescente `?mode=popup` ou `?mode=dock` para os outros tamanhos). Fora da extensão, *Ouvir* usa a música sintética no lugar da aba.
+e abra `http://localhost:8766/test/preview.html` (acrescente `?mode=popup` ou `?mode=dock` para os outros tamanhos, `&float=1` para a aba livre). Fora da extensão, *Ouvir* usa a música sintética no lugar da aba.

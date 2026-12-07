@@ -164,11 +164,15 @@ input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; width: 8px
 .dev-body { padding: 6px 8px 0; }
 .wave-row { display: flex; gap: 6px; }
 .wave-panel { background: var(--scr); position: relative; flex: 1; min-width: 0; border: 1px solid var(--line2); }
-.wave-side { display: flex; flex-direction: column; gap: 4px; padding-top: 30px; }
+.wave-side { display: flex; flex-direction: column; gap: 4px; padding-top: 49px; }
 .sq { width: 20px; height: 20px; padding: 0; border: 1px solid var(--line2); background: var(--box); border-radius: 1px; font-size: 12px; line-height: 1; color: var(--ink); }
 .sq:hover { background: var(--box-hi); }
 .sq.on { background: var(--on); }
+canvas.ovw { display: block; width: 100%; height: 18px; cursor: grab; touch-action: none; border-bottom: 1px solid #2a2a2a; }
+canvas.ovw:active { cursor: grabbing; }
 canvas.ruler { display: block; width: 100%; height: 26px; cursor: ew-resize; touch-action: none; }
+.sq.ic { display: grid; place-items: center; }
+.sq.ic svg { width: 12px; height: 12px; }
 canvas.wave { display: block; width: 100%; height: 150px; touch-action: none; cursor: crosshair; }
 canvas.live { display: block; width: 100%; height: 120px; }
 .infobar { display: flex; align-items: center; gap: 14px; padding: 5px 2px; color: var(--ink2); }
@@ -379,3 +383,40 @@ main > .dev-body { padding-bottom: 10px; }
 .pitch-lines b { color: var(--wave); font-weight: 600; }
 .pitch-lines .muted { color: #a8a8a8; }
 .pitch input[type=range] { width: 120px; }
+
+/* ---------- modo simples ---------- */
+.tb.txt { font-size: 12px; padding: 0 8px; }
+body.simple #tLoop, body.simple #btnOuvir, body.simple #btnLib, body.simple #btnSet,
+body.simple #lcdBpm, body.simple #lcdKey { display: none; }
+.smp { display: flex; flex-direction: column; gap: 10px; padding: 8px 8px 12px; }
+.smp-screen { background: var(--scr); border: 1px solid var(--line2); color: #e6e6e6; }
+.smp-read { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; padding: 10px 14px 8px; font-variant-numeric: tabular-nums; }
+.smp-big { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.smp-big b { font-size: 38px; font-weight: 600; line-height: 1; color: var(--wave); white-space: nowrap; }
+.smp-big span { color: #bdbdbd; }
+.smp-sub { grid-column: 1 / -1; color: #a8a8a8; font-size: 12px; min-height: 16px; }
+canvas.smp-wave { display: block; width: 100%; height: 56px; border-top: 1px solid #2a2a2a; cursor: pointer; }
+canvas.smp-wave#live { cursor: default; }
+.smp-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.smp-rec { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 200px; }
+.smp-rec .big-rec { width: 52px; height: 52px; flex: none; }
+.smp-rec .rec-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 260px; }
+.smp-params { align-items: flex-end; }
+.smp-play { min-width: 76px; display: inline-flex; align-items: center; gap: 5px; }
+.smp-play svg { width: 11px; height: 11px; }
+.brand { white-space: nowrap; }
+body.simple .status { display: none; }
+
+/* ---------- aba livre (janela flutuante) ---------- */
+body.floating { height: 100vh; overflow: auto; }
+body.floating .app { min-height: 100vh; }
+body.floating #btnFold { display: none; }
+body.floating #btnFloat { background: var(--on); }
+body.floating main { flex: 1; }
+
+/* ---------- mixer: rack de efeitos (filtro, drive, dust, eco, reverb) ---------- */
+.knobs.rack { border-top: 1px solid var(--line); padding-top: 4px; }
+.knobs.rack .knob:last-child { grid-column: 1 / -1; }
+/* cabeçalho: os botões não encolhem; quem cede espaço é o status */
+.bar > .tb, .bar > .transport, .bar > .lcd, .bar > .logo { flex-shrink: 0; }
+@media (max-width: 800px) { body:not(.simple) .brand { display: none; } }

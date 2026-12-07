@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Picote Sampler",
   "short_name": "Picote Sampler",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Sampler para o áudio da aba: ouve o tom e o BPM, grava, corta, picota em até 64 fatias, muda o tom, mixa e separa em stems.",
   "minimum_chrome_version": "116",
   "permissions": [

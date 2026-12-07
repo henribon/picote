@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>Picote — teste da aba livre</title>
+<style>body { font: 14px system-ui; padding: 20px; background: #eee; height: 1200px; }</style>
+</head>
+<body>
+<p>Página de teste: o content.js com um chrome.runtime falso, abrindo a prévia como dock.</p>
+<script>
+  // chrome.runtime de mentira: getURL aponta para a prévia, e as mensagens chegam por window.fakeSend
+  const listeners = [];
+  window.chrome = {
+    runtime: {
+      getURL: (p) => new URL(p === 'app.html' ? 'preview.html' : p, location.href).href,
+      onMessage: { addListener: (fn) => listeners.push(fn) },
+    },
+  };
+  window.fakeSend = (msg) => new Promise((r) => listeners.forEach((fn) => fn(msg, {}, r)));
+</script>
+<script src="../content.js"></script>
+<script>fakeSend({ type: 'picote-dock', action: 'show', tabId: 1, takeId: new URLSearchParams(location.search).get('take') || '' });</script>
+</body>
+</html>

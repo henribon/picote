@@ -180,5 +180,59 @@ function tone(sec, f, amp = 0.3) {
   ok(D.isNeutral({ keep: true }) && !D.isNeutral({ shift: 1 }), 'só escolher "mantém o tempo" não conta como efeito');
 }
 
+// rack de efeitos: filtro, drive, dust, eco, reverb
+{
+  const rmsAll = (x, a = 0, b = x.length) => {
+    let s = 0;
+    for (let i = a; i < b; i++) s += x[i] * x[i];
+    return Math.sqrt(s / Math.max(1, b - a));
+  };
+  const mixTone = () => {
+    const a = tone(1, 100), b = tone(1, 6000);
+    return a.map((v, i) => v + b[i]);
+  };
+  const lp = D.applyFx([mixTone()], sr, { filter: -70 })[0];
+  const hp = D.applyFx([mixTone()], sr, { filter: 70 })[0];
+  const band = (x, f) => {
+    // energia perto de f por correlação com seno e cosseno
+    let s = 0, c = 0;
+    for (let i = sr / 4; i < x.length; i++) {
+      s += x[i] * Math.sin((2 * Math.PI * f * i) / sr);
+      c += x[i] * Math.cos((2 * Math.PI * f * i) / sr);
+    }
+    return Math.hypot(s, c) / (x.length - sr / 4);
+  };
+  ok(band(lp, 6000) < band(lp, 100) * 0.05, 'filtro para a esquerda tira o agudo');
+  ok(band(hp, 100) < band(hp, 6000) * 0.05, 'filtro para a direita tira o grave');
+
+  const quiet = tone(1, 220, 0.1);
+  const dr = D.applyFx([quiet], sr, { drive: 80 })[0];
+  ok(rmsAll(dr) > rmsAll(quiet) * 2 && Math.max(...dr.map(Math.abs)) <= 1.0, `drive esquenta e não passa de 0 dB (${(rmsAll(dr) / rmsAll(quiet)).toFixed(1)}×)`);
+
+  const ds1 = D.applyFx([tone(0.5, 440)], sr, { dust: 60 })[0];
+  const ds2 = D.applyFx([tone(0.5, 440)], sr, { dust: 60 })[0];
+  ok(ds1.every((v, i) => v === ds2[i]), 'dust sai igual toda vez (ruído com semente)');
+  const sil = D.applyFx([new Float32Array(sr)], sr, { dust: 100 })[0];
+  ok(rmsAll(sil) > 1e-4 && rmsAll(sil) < 0.02, `dust põe chiado e estalos no silêncio (${(20 * Math.log10(rmsAll(sil))).toFixed(0)} dB)`);
+
+  // eco: um clique a 120 BPM volta 0,375 s depois
+  const click = new Float32Array(sr);
+  click[100] = 1;
+  const ec = D.applyFx([click, click], sr, { echo: 50 }, { bpm: 120, tail: 'extend' });
+  const at = Math.round(100 + 0.375 * sr);
+  ok(Math.abs(ec[0][at]) + Math.abs(ec[1][at]) > 0.1 && ec.tail > 0, `eco no tempo: colcheia pontuada a 120 BPM, cauda de ${(ec.tail / sr).toFixed(2)} s`);
+  const ecCut = D.applyFx([click], sr, { echo: 50 }, { bpm: 120 });
+  ok(ecCut[0].length === click.length && ecCut.tail === 0, 'eco sem cauda: mesma duração');
+
+  // reverb: cauda; com wrap a cauda volta no começo e a duração não muda
+  const burst = new Float32Array(sr);
+  for (let i = sr - 2000; i < sr; i++) burst[i] = Math.sin(i * 0.3) * 0.5;
+  const rvE = D.applyFx([burst], sr, { verb: 70 }, { tail: 'extend' });
+  const rvW = D.applyFx([burst], sr, { verb: 70 }, { tail: 'wrap' });
+  ok(rvE.tail > sr * 0.5 && rmsAll(rvE[0], sr, sr + sr / 2) > 1e-3, `reverb deixa cauda (${(rvE.tail / sr).toFixed(2)} s)`);
+  ok(rvW[0].length === sr && rmsAll(rvW[0], 0, sr / 4) > 1e-3, 'reverb com loop: a cauda volta no começo e a duração não muda');
+  ok(D.isNeutral(D.defaultFx()) && !D.isNeutral({ verb: 10 }) && !D.isNeutral({ filter: -5 }), 'efeitos da rack contam como efeito');
+}
+
 console.log(fails ? `\n${fails} falha(s)` : '\ntudo certo');
 process.exit(fails ? 1 : 0);
