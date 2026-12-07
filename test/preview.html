@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Picote — prévia</title>
+    <link rel="stylesheet" href="../app.css" />
+    <script>
+      // Prévia fora da extensão: sem chrome.*, com uma música sintética na biblioteca.
+      window.PICOTE_BASE = '../';
+    </script>
+  </head>
+  <body>
+    <div id="app" class="app"></div>
+    <script src="../lib/vendor/lame.min.js"></script>
+    <script src="../lib/db.js"></script>
+    <script src="../lib/dsp.js"></script>
+    <script src="../lib/midi.js"></script>
+    <script src="../lib/analyzer.js"></script>
+    <script src="synth.js"></script>
+    <script>
+      (async () => {
+        const q = new URLSearchParams(location.search);
+        if (!q.get('take') && q.get('empty') === null) {
+          const id = await PicoteSynth.makeTake('Late night vinyl session', 'youtube.com');
+          q.set('take', id);
+          if (!q.get('mode')) q.set('mode', 'tab');
+          location.replace('?' + q);
+          return;
+        }
+        for (const src of ['../sampler.js', '../app.js']) {
+          const s = document.createElement('script');
+          s.src = src;
+          s.async = false;
+          document.body.appendChild(s);
+        }
+      })();
+    </script>
+  </body>
+</html>

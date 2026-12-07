@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0a0a0a">
+<title>picote sampler — bonbap</title>
+<meta name="description" content="Extensão para Chrome que grava o som da aba, corta, picota em até 64 fatias, muda o tom, mixa, separa em stems e mostra o tom e o BPM. Download e instalação passo a passo.">
+<link rel="canonical" href="https://bonbap.com.br/picote/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="picote sampler — bonbap">
+<meta property="og:description" content="Grava o som da aba do Chrome, picota, muda o tom e mostra o tom e o BPM.">
+<meta property="og:url" content="https://bonbap.com.br/picote/">
+<meta property="og:site_name" content="bonbap">
+<meta property="og:image" content="https://bonbap.com.br/picote/img/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Picote Sampler com uma gravação picotada em 16 fatias e o pitch em +3 semitons: Lá menor vira Dó menor.">
+<meta property="og:locale" content="pt_BR">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%23ffad1f' stroke='%231c1c1c' stroke-width='2.5'/><path d='M19.5 8.5 12.5 23.5' stroke='%231c1c1c' stroke-width='3' stroke-linecap='round'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;700;800&display=swap">
+
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0a0a0a;
+  --fg: #fafafa;
+  --solid: #cfcfcf;
+  --muted: #8a8a8a;
+  --line: rgba(255, 255, 255, .09);
+  --pad: clamp(1.25rem, 4vw, 3rem);
+  --ease: cubic-bezier(.22, 1, .36, 1);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--fg);
+  font: 500 16px/1.5 "Inter Tight", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.layer { position: fixed; inset: 0; pointer-events: none; z-index: -1; }
+
+.layer--glow {
+  background: radial-gradient(42rem 42rem at var(--mx, 50%) var(--my, 30%),
+              rgba(255, 255, 255, .055), transparent 62%);
+}
+
+.layer--grain {
+  opacity: .035;
+  background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3'/><feColorMatrix type='saturate' values='0'/></filter><rect width='160' height='160' filter='url(%23n)'/></svg>");
+}
+
+.small {
+  margin: 0;
+  font-size: .68rem;
+  font-weight: 500;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+a.small {
+  text-decoration: none;
+  transition: color .3s ease;
+}
+
+a.small:hover, a.small:focus-visible { color: var(--fg); }
+
+.top { padding: clamp(.9rem, 2.2vh, 1.6rem) var(--pad) 0; }
+
+main { flex: 1; }
+
+.mark {
+  padding: clamp(.75rem, 2.5vh, 2.5rem) 0 0;
+  overflow: hidden;
+}
+
+.mark h1 {
+  display: block;
+  width: max-content;
+  margin: 0;
+  white-space: nowrap;
+  line-height: .74;
+  letter-spacing: -.035em;
+  font-size: 21vw;
+  font-weight: 800;
+  color: var(--solid);
+}
+
+.lede {
+  max-width: 30em;
+  margin: clamp(1.5rem, 4vh, 3rem) 0 0;
+  padding: 0 var(--pad);
+  font-size: clamp(1.15rem, 2.2vw, 1.6rem);
+  line-height: 1.3;
+  letter-spacing: -.01em;
+}
+
+.get {
+  margin-top: clamp(1.5rem, 4vh, 3rem);
+  padding: 0 var(--pad);
+}
+
+.door {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding: clamp(.8rem, 1.6vh, 1.4rem) 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  color: var(--fg);
+  text-decoration: none;
+  font-size: clamp(1.05rem, min(3vw, 3.6vh), 2.05rem);
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: -.015em;
+  text-transform: uppercase;
+}
+
+.door:focus-visible { outline: none; }
+.door:focus-visible .label { text-decoration: underline; text-underline-offset: .35em; }
+
+.label { transition: transform .5s var(--ease); }
+
+.door:hover .label, .door:focus-visible .label,
+.fold summary:hover .label, .fold summary:focus-visible .label { transform: translateX(clamp(4px, .8vw, 12px)); }
+
+.arr {
+  flex: none;
+  font-size: .8em;
+  transition: transform .5s var(--ease);
+}
+
+.door:hover .arr, .door:focus-visible .arr { transform: translateY(.2em); }
+
+.get .small { margin-top: .75rem; }
+
+.folds {
+  margin-top: clamp(2.5rem, 8vh, 5rem);
+  padding: 0 var(--pad);
+}
+
+.fold { border-top: 1px solid var(--line); }
+.fold:last-child { border-bottom: 1px solid var(--line); }
+
+.fold summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding: clamp(.9rem, 1.8vh, 1.3rem) 0;
+  list-style: none;
+  cursor: pointer;
+  font-size: clamp(1rem, 1.6vw, 1.25rem);
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  text-transform: uppercase;
+}
+
+.fold summary::-webkit-details-marker { display: none; }
+.fold summary:focus-visible { outline: none; }
+.fold summary:focus-visible .label { text-decoration: underline; text-underline-offset: .35em; }
+
+.fold h2 { margin: 0; font: inherit; }
+
+.sign {
+  flex: none;
+  font-weight: 500;
+  transition: transform .5s var(--ease);
+}
+
+.fold[open] .sign { transform: rotate(45deg); }
+
+.fold-body {
+  max-width: 45rem;
+  margin-left: 15.5rem;
+  padding-bottom: clamp(1.5rem, 4vh, 2.5rem);
+}
+
+.n {
+  flex: none;
+  padding-top: .3em;
+  color: var(--muted);
+  font-size: .75em;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .08em;
+}
+
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  padding: 1rem 0 1.25rem;
+  color: var(--solid);
+  font-size: clamp(1rem, 1.5vw, 1.15rem);
+  line-height: 1.45;
+}
+
+.steps li + li { border-top: 1px solid var(--line); }
+
+.steps p { margin: 0; }
+
+.steps img { margin-top: .9rem; }
+
+.steps .popup { width: min(100%, 22rem); }
+
+.note {
+  max-width: 30em;
+  margin: clamp(1.5rem, 4vh, 2.5rem) 0 0;
+  padding: 0 var(--pad);
+  color: var(--muted);
+  font-size: clamp(.95rem, 1.4vw, 1.05rem);
+}
+
+.note a { color: var(--fg); text-underline-offset: .2em; }
+
+.steps strong {
+  color: var(--fg);
+  font-weight: 700;
+}
+
+code {
+  padding: .1em .4em;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--fg);
+  font: .88em/1 ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+  white-space: nowrap;
+}
+
+.fold-body .small {
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: clamp(2.5rem, 8vh, 5rem);
+  padding: clamp(.6rem, 1.5vh, 1.4rem) var(--pad);
+}
+
+:focus-visible { outline: 2px solid var(--muted); outline-offset: 3px; }
+
+@media (max-width: 47.999rem) {
+  .fold-body { margin-left: 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root { interpolate-size: allow-keywords; }
+
+  .fold::details-content {
+    height: 0;
+    overflow: clip;
+    transition: height .5s var(--ease), content-visibility .5s allow-discrete;
+  }
+
+  .fold[open]::details-content { height: auto; }
+
+  .reveal { animation: rise 1s var(--ease) backwards; animation-delay: var(--d, 0s); }
+  @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+}
+</style>
+</head>
+
+<body>
+  <div class="layer layer--glow"></div>
+  <div class="layer layer--grain"></div>
+
+  <header class="top">
+    <a class="small" href="https://bonbap.com.br/">&larr; bonbap</a>
+  </header>
+
+  <main>
+    <div class="mark reveal">
+      <h1 data-fit>picote sampler</h1>
+    </div>
+
+    <p class="lede reveal" style="--d:.15s">
+      Grava o som da aba do Chrome, picota em fatias, muda o tom e mostra o tom e o BPM.
+    </p>
+
+    <div class="get reveal" style="--d:.25s">
+      <a class="door" href="https://github.com/henribon/picote/releases/latest/download/picote.zip">
+        <span class="label">Baixar a extensão</span>
+        <span class="arr" aria-hidden="true">&#8595;</span>
+      </a>
+      <p class="small">Arquivo .zip, grátis &middot; Chrome, Edge, Brave e Opera</p>
+    </div>
+
+    <p class="note reveal" style="--d:.3s">O <strong>Ouvidinho</strong> agora faz parte do Picote Sampler: é o botão <strong>Ouvir</strong>. Se você tem os dois instalados, desative o Ouvidinho.</p>
+
+    <div class="folds reveal" style="--d:.35s">
+      <details class="fold">
+        <summary>
+          <h2 class="label">Instalação</h2>
+          <span class="sign" aria-hidden="true">+</span>
+        </summary>
+        <div class="fold-body">
+          <ol class="steps">
+            <li>
+              <span class="n">01</span>
+              <div>
+                <p>Extraia o <strong>.zip</strong> que você baixou. Fica uma pasta chamada <code>picote</code>.</p>
+              </div>
+            </li>
+            <li>
+              <span class="n">02</span>
+              <div>
+                <p>Abra <code>chrome://extensions</code> e ligue o <strong>Modo do desenvolvedor</strong>.</p>
+                <img src="img/instalar-modo-desenvolvedor.webp" width="1360" height="152" loading="lazy" decoding="async" alt="Canto superior direito da página de extensões, com o interruptor Modo do desenvolvedor em destaque.">
+              </div>
+            </li>
+            <li>
+              <span class="n">03</span>
+              <div>
+                <p>Clique em <strong>Carregar sem compactação</strong> e escolha a pasta <code>picote</code>.</p>
+                <img src="img/instalar-carregar.webp" width="1360" height="230" loading="lazy" decoding="async" alt="Página de extensões com o botão Carregar sem compactação em destaque, no canto superior esquerdo.">
+              </div>
+            </li>
+            <li>
+              <span class="n">04</span>
+              <div>
+                <p>Pronto. Fixe o ícone do <strong>Picote Sampler</strong> na barra do navegador.</p>
+              </div>
+            </li>
+          </ol>
+          <p class="small">Guarde a pasta num lugar fixo: o navegador carrega a extensão a partir dela.</p>
+        </div>
+      </details>
+      <details class="fold">
+        <summary>
+          <h2 class="label">Como usar</h2>
+          <span class="sign" aria-hidden="true">+</span>
+        </summary>
+        <div class="fold-body">
+          <ol class="steps">
+            <li>
+              <span class="n">01</span>
+              <div>
+                <p>Dê play em qualquer aba e clique em <strong>gravar</strong>, ou aperte <code>Alt+Shift+R</code>. Pode fechar a janela: a gravação continua.</p>
+                <img class="popup" src="img/popup-gravar.webp" width="840" height="1028" loading="lazy" decoding="async" alt="Janela do Picote Sampler com o botão de gravar o som desta aba e a lista de gravações recentes.">
+              </div>
+            </li>
+            <li>
+              <span class="n">02</span>
+              <div>
+                <p>Corte o trecho e <strong>picote</strong> em até 64 fatias: nos ataques, em partes iguais ou à mão. Cada fatia vira um pad, que toca, salva ou arrasta direto para a DAW.</p>
+                <img src="img/editor-picote.webp" width="1520" height="1104" loading="lazy" decoding="async" alt="Editor com a gravação picotada em 16 fatias iguais e os pads numerados embaixo.">
+              </div>
+            </li>
+            <li>
+              <span class="n">03</span>
+              <div>
+                <p>Mude o tom no <strong>Pitch</strong>, mantendo o tempo ou mudando junto, como acelerar o disco. Ele mostra o tom novo e o BPM.</p>
+                <img src="img/editor-pitch.webp" width="1520" height="974" loading="lazy" decoding="async" alt="Aba Pitch em +3 semitons, mantendo o tempo: Lá menor vira Dó menor e o BPM continua 120.">
+              </div>
+            </li>
+            <li>
+              <span class="n">04</span>
+              <div>
+                <p>Ajuste cada fatia no <strong>Mixer</strong> (grave, médio, agudo, tom, fades, reverso) e separe em <strong>stems</strong>: vozes, bateria, baixo e outros.</p>
+                <img src="img/editor-mixer.webp" width="1520" height="1584" loading="lazy" decoding="async" alt="Mixer com um canal por fatia e o Master, cada um com knobs de EQ, tom e fades e um fader de volume.">
+              </div>
+            </li>
+            <li>
+              <span class="n">05</span>
+              <div>
+                <p>Clique em <strong>Ouvir</strong> para saber o <strong>tom</strong> e o <strong>BPM</strong> da aba, com a escala no teclado e o MIDI da escala para baixar.</p>
+                <img class="popup" src="img/popup-ouvir.webp" width="840" height="782" loading="lazy" decoding="async" alt="Tela Ouvir com o tom definido: Lá menor, 120 BPM, Camelot 8A, relativa Dó maior.">
+              </div>
+            </li>
+            <li>
+              <span class="n">06</span>
+              <div>
+                <p>Salve em <strong>WAV</strong> ou <strong>MP3</strong> na pasta <code>Downloads/Picote</code>, ou arraste o botão <strong>Arraste</strong> direto para o Ableton.</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </details>
+    </div>
+  </main>
+
+  <footer>
+    <a class="small" href="https://github.com/henribon/picote">código no github &#8599;</a>
+  </footer>
+
+<script>
+(() => {
+  const BASE_FONT_SIZE = 200;
+  const GLOW_EASING = .07;
+  const GLOW_REST_DISTANCE = .1;
+
+  const title = document.querySelector('[data-fit]');
+  const glow = document.querySelector('.layer--glow');
+
+  const fitTitle = () => {
+    const available = title.parentElement.clientWidth;
+    title.style.fontSize = `${BASE_FONT_SIZE}px`;
+    const natural = title.getBoundingClientRect().width;
+    if (available && natural) title.style.fontSize = `${(BASE_FONT_SIZE * available / natural).toFixed(2)}px`;
+  };
+
+  const oncePerFrame = (task) => {
+    let scheduled = false;
+    return () => {
+      if (scheduled) return;
+      scheduled = true;
+      requestAnimationFrame(() => {
+        scheduled = false;
+        task();
+      });
+    };
+  };
+
+  const followPointer = () => {
+    const target = { x: 50, y: 30 };
+    const current = { x: 50, y: 30 };
+    let frame = null;
+
+    const step = () => {
+      current.x += (target.x - current.x) * GLOW_EASING;
+      current.y += (target.y - current.y) * GLOW_EASING;
+      glow.style.setProperty('--mx', `${current.x.toFixed(2)}%`);
+      glow.style.setProperty('--my', `${current.y.toFixed(2)}%`);
+      const moving = Math.abs(target.x - current.x) > GLOW_REST_DISTANCE || Math.abs(target.y - current.y) > GLOW_REST_DISTANCE;
+      frame = moving ? requestAnimationFrame(step) : null;
+    };
+
+    addEventListener('pointermove', (event) => {
+      target.x = event.clientX / innerWidth * 100;
+      target.y = event.clientY / innerHeight * 100;
+      if (!frame) frame = requestAnimationFrame(step);
+    }, { passive: true });
+  };
+
+  fitTitle();
+  document.fonts?.ready.then(fitTitle);
+  addEventListener('resize', oncePerFrame(fitTitle));
+  followPointer();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Prévia do link</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;800&display=swap">
+<style>
+/* Gera docs/img/og.png (1200×630): abra num navegador de 1200×630 e tire um print. */
+:root {
+  --bg: #0a0a0a;
+  --fg: #fafafa;
+  --solid: #cfcfcf;
+  --muted: #8a8a8a;
+  --line: rgba(255, 255, 255, .09);
+  --pad: 64px;
+}
+
+html, body { margin: 0; }
+
+body {
+  box-sizing: border-box;
+  width: 1200px;
+  height: 630px;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 56px;
+  padding: var(--pad);
+  background: var(--bg);
+  color: var(--fg);
+  font: 500 20px/1.3 "Inter Tight", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.text {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.small {
+  margin: 0;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+h1 {
+  margin: 0 0 0 -.04em;
+  font-size: 100px;
+  font-weight: 800;
+  line-height: .86;
+  letter-spacing: -.035em;
+  color: var(--solid);
+}
+
+.lede {
+  margin: 28px 0 0;
+  font-size: 32px;
+  line-height: 1.2;
+  letter-spacing: -.01em;
+  text-wrap: balance;
+}
+
+img {
+  display: block;
+  width: 620px;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+</style>
+</head>
+
+<body>
+  <div class="text">
+    <p class="small">bonbap</p>
+    <div>
+      <h1>picote<br>sampler</h1>
+      <p class="lede">Grava o som da aba, picota, muda o tom e mostra o tom e o BPM.</p>
+    </div>
+    <p class="small">Extensão grátis para Chrome</p>
+  </div>
+  <img src="../docs/img/editor-pitch.webp" alt="">
+</body>
+</html>
